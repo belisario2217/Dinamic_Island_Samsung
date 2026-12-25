@@ -135,7 +135,7 @@ fun SetupScreen() {
 
             item {
                 Section("3 · Comportamiento") {
-                    SwitchRow("Mostrar en pantalla de bloqueo", settings.showOnLockScreen) { v -> SettingsStore.update { it.copy(showOnLockScreen = v) } }
+                    SwitchRow("Mostrar estados seguros en pantalla de bloqueo", settings.showOnLockScreen) { v -> SettingsStore.update { it.copy(showOnLockScreen = v) } }
                     SwitchRow("Ocultar en horizontal (vídeos, juegos)", settings.hideInLandscape) { v -> SettingsStore.update { it.copy(hideInLandscape = v) } }
                     SwitchRow("Vibración al interactuar", settings.haptics) { v -> SettingsStore.update { it.copy(haptics = v) } }
                     SwitchRow("Vista previa de notificaciones nuevas", settings.notificationPreviews) { v -> SettingsStore.update { it.copy(notificationPreviews = v) } }

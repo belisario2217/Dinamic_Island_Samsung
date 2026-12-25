@@ -18,8 +18,8 @@ class IslandAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         SettingsStore.init(this)
-        overlay = IslandOverlayWindow(this).also { it.show() }
         monitor = SystemEventMonitor(this).also { it.start() }
+        overlay = IslandOverlayWindow(this).also { it.show() }
         IslandRepository.overlayRunning.value = true
     }
 

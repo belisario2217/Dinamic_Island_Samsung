@@ -30,7 +30,8 @@ object IslandRepository {
     private val expiryJobs = mutableMapOf<String, Job>()
 
     val privacy = MutableStateFlow(PrivacyState())
-    val keyguardLocked = MutableStateFlow(false)
+    // No presentar contenido privado hasta que el monitor confirme el estado.
+    val keyguardLocked = MutableStateFlow(true)
     val overlayRunning = MutableStateFlow(false)
     val listenerConnected = MutableStateFlow(false)
 

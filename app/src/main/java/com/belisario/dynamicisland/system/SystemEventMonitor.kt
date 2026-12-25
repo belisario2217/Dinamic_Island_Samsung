@@ -70,6 +70,7 @@ class SystemEventMonitor(private val context: Context) {
     }
 
     fun start() {
+        IslandRepository.keyguardLocked.value = keyguard.isKeyguardLocked
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_BATTERY_LOW)
@@ -86,11 +87,11 @@ class SystemEventMonitor(private val context: Context) {
         cameras.registerTorchCallback(torchCallback, handler)
         cameras.registerAvailabilityCallback(cameraCallback, handler)
         audio.registerAudioRecordingCallback(recordingCallback, handler)
-        IslandRepository.keyguardLocked.value = keyguard.isKeyguardLocked
         updatePrivacy()
     }
 
     fun stop() {
+        IslandRepository.keyguardLocked.value = true
         runCatching { context.unregisterReceiver(receiver) }
         cameras.unregisterTorchCallback(torchCallback)
         cameras.unregisterAvailabilityCallback(cameraCallback)
@@ -112,8 +113,10 @@ class SystemEventMonitor(private val context: Context) {
             Intent.ACTION_SCREEN_OFF -> IslandRepository.keyguardLocked.value = true
             Intent.ACTION_SCREEN_ON -> IslandRepository.keyguardLocked.value = keyguard.isKeyguardLocked
             Intent.ACTION_USER_PRESENT -> {
-                IslandRepository.keyguardLocked.value = false
-                IslandRepository.showAlert(AlertTopic.UNLOCK, Glyph.UNLOCK, "Desbloqueado", accent = WHITE, durationMs = 1_200)
+                IslandRepository.keyguardLocked.value = keyguard.isKeyguardLocked
+                if (!IslandRepository.keyguardLocked.value) {
+                    IslandRepository.showAlert(AlertTopic.UNLOCK, Glyph.UNLOCK, "Desbloqueado", accent = WHITE, durationMs = 1_200)
+                }
             }
             AudioManager.RINGER_MODE_CHANGED_ACTION -> if (!initialSticky) showRinger()
             NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> showDnd()
