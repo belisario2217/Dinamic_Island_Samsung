@@ -1,0 +1,47 @@
+package com.belisario.dynamicisland.overlay
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Intent
+import android.view.accessibility.AccessibilityEvent
+import com.belisario.dynamicisland.data.IslandRepository
+import com.belisario.dynamicisland.data.SettingsStore
+import com.belisario.dynamicisland.system.SystemEventMonitor
+
+/**
+ * Servicio anfitrión. Se usa accesibilidad (y no SYSTEM_ALERT_WINDOW) porque es la única vía
+ * sin root para dibujar encima de la barra de estado y de la pantalla de bloqueo de One UI.
+ */
+class IslandAccessibilityService : AccessibilityService() {
+    private var overlay: IslandOverlayWindow? = null
+    private var monitor: SystemEventMonitor? = null
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        SettingsStore.init(this)
+        overlay = IslandOverlayWindow(this).also { it.show() }
+        monitor = SystemEventMonitor(this).also { it.start() }
+        IslandRepository.overlayRunning.value = true
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+
+    override fun onInterrupt() = Unit
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        teardown()
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        teardown()
+        super.onDestroy()
+    }
+
+    private fun teardown() {
+        monitor?.stop()
+        monitor = null
+        overlay?.hide()
+        overlay = null
+        IslandRepository.overlayRunning.value = false
+    }
+}
