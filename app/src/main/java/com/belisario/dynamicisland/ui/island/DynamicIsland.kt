@@ -51,6 +51,7 @@ import com.belisario.dynamicisland.data.IslandSettings
 import com.belisario.dynamicisland.data.SettingsStore
 import com.belisario.dynamicisland.data.ActivityIdentity
 import com.belisario.dynamicisland.data.activitiesForPresentation
+import com.belisario.dynamicisland.data.hideForegroundApp
 import com.belisario.dynamicisland.data.presentationIdentity
 import com.belisario.dynamicisland.data.reconcileActivityFocus
 import com.belisario.dynamicisland.model.ActivityKind
@@ -59,6 +60,10 @@ import com.belisario.dynamicisland.model.PrivacyState
 import com.belisario.dynamicisland.util.sendFromIsland
 import com.belisario.dynamicisland.util.canInvokeIslandAction
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.abs
 
 private sealed interface IslandMode {
@@ -86,13 +91,17 @@ fun IslandRoot() {
     val activities by IslandRepository.visible.collectAsState()
     val privacy by IslandRepository.privacy.collectAsState()
     val locked by IslandRepository.keyguardLocked.collectAsState()
+    val foreground by IslandRepository.foregroundPackage.collectAsState()
     val orientation = LocalConfiguration.current.orientation
 
     if (!settings.enabled) return
     if (settings.hideInLandscape && orientation == Configuration.ORIENTATION_LANDSCAPE) return
     if (locked && !settings.showOnLockScreen) return
 
-    val presented = remember(activities, locked) { activitiesForPresentation(activities, locked) }
+    val presented = remember(activities, locked, foreground, settings.hideForegroundApp) {
+        val safe = activitiesForPresentation(activities, locked)
+        if (settings.hideForegroundApp && !locked) hideForegroundApp(safe, foreground) else safe
+    }
     // La ventana de dibujo tiene tamaño fijo; la posición calibrada se aplica aquí dentro,
     // así mover o redimensionar la isla nunca obliga a recolocar la ventana.
     Box(
@@ -225,6 +234,18 @@ fun DynamicIsland(
 
     val islandShape = remember { MorphingIslandShape() }
 
+    // Al salir de una app con actividad (música, reloj, navegación…), la isla la "recibe":
+    // se hincha un instante y rebota hasta su tamaño compacto, como al cerrar apps en iOS.
+    val bulge = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        IslandRepository.arrivals.collectLatest { id ->
+            selectedId = id
+            expandedId = null
+            bulge.snapTo(1f)
+            bulge.animateTo(0f, IslandMotion.arrive)
+        }
+    }
+
     // Lo que se añade a la derecha (burbuja, punto de privacidad) se compensa a la izquierda
     // para que la isla principal siga centrada sobre la cámara.
     val showBubble = mode is IslandMode.Compact && secondary != null
@@ -251,6 +272,12 @@ fun DynamicIsland(
                     SizeTransform(clip = true) { _, _ -> IslandMotion.size }
             },
             modifier = Modifier
+                .graphicsLayer {
+                    val b = bulge.value
+                    scaleX = 1f + 0.08f * b
+                    scaleY = 1f + 0.3f * b
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                }
                 .touchRegion("island")
                 .clip(islandShape)
                 .background(Color.Black)

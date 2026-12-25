@@ -31,6 +31,9 @@ object IslandMotion {
 
     val float: FiniteAnimationSpec<Float> = spring(dampingRatio = DAMPING, stiffness = STIFFNESS)
 
+    /** "Trago" al recibir una app que pasa a segundo plano: rebote marcado y breve. */
+    val arrive: FiniteAnimationSpec<Float> = spring(dampingRatio = 0.45f, stiffness = 260f)
+
     /** El contenido que llega casi no rebota: solo la forma lo hace. */
     val contentScale: FiniteAnimationSpec<Float> = spring(dampingRatio = 0.9f, stiffness = 700f)
 }

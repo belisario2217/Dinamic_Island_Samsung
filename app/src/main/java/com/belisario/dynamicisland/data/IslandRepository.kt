@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +35,22 @@ object IslandRepository {
     val keyguardLocked = MutableStateFlow(true)
     val overlayRunning = MutableStateFlow(false)
     val listenerConnected = MutableStateFlow(false)
+
+    /** Paquete de la app visible (lo informa el servicio de accesibilidad). */
+    val foregroundPackage = MutableStateFlow<String?>(null)
+
+    /** Ids de actividades cuya app acaba de pasar a segundo plano ("entra" en la isla). */
+    val arrivals = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    fun onForegroundChanged(packageName: String) {
+        val previous = foregroundPackage.value
+        if (previous == packageName) return
+        foregroundPackage.value = packageName
+        if (previous == null) return
+        raw.value.values
+            .filter { it.sourcePackage == previous && it.kind != ActivityKind.ALERT }
+            .forEach { arrivals.tryEmit(it.id) }
+    }
 
     val visible: StateFlow<List<IslandActivity>> =
         combine(raw, SettingsStore.settings) { map, settings ->

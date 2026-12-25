@@ -43,6 +43,12 @@ object Permissions {
     fun openAccessibility(context: Context) = context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     fun openNotificationAccess(context: Context) = context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
 
+    /** Ajustes de notificaciones del sistema (en One UI, donde está el estilo de ventana emergente). */
+    fun openSystemNotificationSettings(context: Context) {
+        val intent = Intent("android.settings.NOTIFICATION_SETTINGS")
+        if (runCatching { context.startActivity(intent) }.isFailure) context.startActivity(Intent(Settings.ACTION_SETTINGS))
+    }
+
     /** Android 13+: las apps instaladas fuera de Play deben "Permitir ajustes restringidos" aquí. */
     fun openAppDetails(context: Context) = context.startActivity(
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())
