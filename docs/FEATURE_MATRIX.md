@@ -64,8 +64,8 @@ Estado: ✅ hecho · 🟡 parcial · ⏳ pendiente · ⛔ imposible sin root/ROM
 | Pulsación prolongada expande | ✅ |
 | Deslizar cambia/contrae | ✅ |
 | Actualizaciones importantes expanden solas | ✅ (`autoExpand`) |
-| Prioridad entre actividades | ✅ (`ActivityKind.priority`) |
-| Pantalla de bloqueo | ✅ (opcional) |
+| Prioridad entre actividades | ✅ (`ActivityKind.priority`; conserva la selección manual ante cambios de recencia) |
+| Pantalla de bloqueo | ✅ (opcional, solo estados seguros del sistema; acciones bloqueadas; validación en Galaxy pendiente) |
 | Ocultar en horizontal | ✅ |
 | Ocultar al desplegar el panel de notificaciones | ⏳ |
 | Ocultar en apps a pantalla completa (vertical) | ⏳ |

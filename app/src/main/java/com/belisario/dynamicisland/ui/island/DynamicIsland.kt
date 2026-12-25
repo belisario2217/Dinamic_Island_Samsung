@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,10 +49,15 @@ import androidx.compose.ui.unit.dp
 import com.belisario.dynamicisland.data.IslandRepository
 import com.belisario.dynamicisland.data.IslandSettings
 import com.belisario.dynamicisland.data.SettingsStore
+import com.belisario.dynamicisland.data.ActivityIdentity
+import com.belisario.dynamicisland.data.activitiesForPresentation
+import com.belisario.dynamicisland.data.presentationIdentity
+import com.belisario.dynamicisland.data.reconcileActivityFocus
 import com.belisario.dynamicisland.model.ActivityKind
 import com.belisario.dynamicisland.model.IslandActivity
 import com.belisario.dynamicisland.model.PrivacyState
 import com.belisario.dynamicisland.util.sendFromIsland
+import com.belisario.dynamicisland.util.canInvokeIslandAction
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
@@ -86,11 +92,21 @@ fun IslandRoot() {
     if (settings.hideInLandscape && orientation == Configuration.ORIENTATION_LANDSCAPE) return
     if (locked && !settings.showOnLockScreen) return
 
-    DynamicIsland(activities, privacy, settings)
+    val presented = remember(activities, locked) { activitiesForPresentation(activities, locked) }
+    // No animar contenido de una sesión desbloqueada hacia la pantalla bloqueada:
+    // descarta también el estado expandido y el contenido saliente de AnimatedContent.
+    key(locked) {
+        DynamicIsland(presented, privacy, settings, allowActions = !locked)
+    }
 }
 
 @Composable
-fun DynamicIsland(activities: List<IslandActivity>, privacy: PrivacyState, settings: IslandSettings) {
+fun DynamicIsland(
+    activities: List<IslandActivity>,
+    privacy: PrivacyState,
+    settings: IslandSettings,
+    allowActions: Boolean = true,
+) {
     val context = LocalContext.current
     val view = LocalView.current
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
@@ -99,6 +115,7 @@ fun DynamicIsland(activities: List<IslandActivity>, privacy: PrivacyState, setti
     var selectedId by remember { mutableStateOf<String?>(null) }
     var lastInteraction by remember { mutableLongStateOf(0L) }
     var lastSecondary by remember { mutableStateOf<IslandActivity?>(null) }
+    var previousIdentities by remember { mutableStateOf(emptyList<ActivityIdentity>()) }
 
     val top = activities.firstOrNull()
     val primary = activities.firstOrNull { it.id == selectedId } ?: top
@@ -110,22 +127,22 @@ fun DynamicIsland(activities: List<IslandActivity>, privacy: PrivacyState, setti
         if (settings.haptics) view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
     }
 
-    // Una actividad nueva más prioritaria toma el foco; las importantes se expanden solas.
-    LaunchedEffect(top?.id, top?.updatedAt) {
-        if (top == null) return@LaunchedEffect
-        selectedId = null
-        if (top.autoExpand) {
-            expandedId = top.id
+    // Las actualizaciones de recencia, texto y progreso no reinician una elección.
+    val identities = activities.map { it.presentationIdentity() }
+    LaunchedEffect(identities) {
+        val next = reconcileActivityFocus(previousIdentities, identities, selectedId, expandedId)
+        previousIdentities = identities
+        selectedId = next.selectedId
+        expandedId = next.expandedId
+        if (next.autoExpanded) {
             lastInteraction = System.currentTimeMillis()
             haptic()
-        } else if (expandedId != null && expandedId != top.id && top.kind.priority > (expanded?.kind?.priority ?: 0)) {
-            expandedId = null
         }
     }
     // Contracción automática tras unos segundos sin tocar (salvo llamada entrante).
-    LaunchedEffect(expandedId, lastInteraction) {
+    LaunchedEffect(expandedId, lastInteraction, expanded?.kind) {
         val id = expandedId ?: return@LaunchedEffect
-        if (IslandRepository.get(id)?.kind == ActivityKind.INCOMING_CALL) return@LaunchedEffect
+        if (activities.firstOrNull { it.id == id }?.kind == ActivityKind.INCOMING_CALL) return@LaunchedEffect
         delay(AUTO_COLLAPSE_MS)
         expandedId = null
     }
@@ -146,19 +163,21 @@ fun DynamicIsland(activities: List<IslandActivity>, privacy: PrivacyState, setti
 
     val onTap: () -> Unit = {
         lastInteraction = System.currentTimeMillis()
-        when (val m = currentMode) {
-            is IslandMode.Compact -> {
-                if (m.activity.kind == ActivityKind.ALERT && m.activity.contentIntent == null) {
-                    IslandRepository.remove(m.activity.id)
-                } else {
-                    m.activity.contentIntent?.sendFromIsland(context)
+        if (allowActions && canInvokeIslandAction(context)) {
+            when (val m = currentMode) {
+                is IslandMode.Compact -> {
+                    if (m.activity.kind == ActivityKind.ALERT && m.activity.contentIntent == null) {
+                        IslandRepository.remove(m.activity.id)
+                    } else {
+                        m.activity.contentIntent?.sendFromIsland(context)
+                    }
                 }
+                is IslandMode.Expanded -> {
+                    m.activity.contentIntent?.sendFromIsland(context)
+                    expandedId = null
+                }
+                IslandMode.Idle -> Unit
             }
-            is IslandMode.Expanded -> {
-                m.activity.contentIntent?.sendFromIsland(context)
-                expandedId = null
-            }
-            IslandMode.Idle -> Unit
         }
     }
     val onLongPress: () -> Unit = {
@@ -242,7 +261,7 @@ fun DynamicIsland(activities: List<IslandActivity>, privacy: PrivacyState, setti
                 is IslandMode.Expanded -> ExpandedContent(m.activity, expandedWidth, topBand = height + 4.dp) { action ->
                     lastInteraction = System.currentTimeMillis()
                     haptic()
-                    action.onInvoke()
+                    if (allowActions && canInvokeIslandAction(context)) action.onInvoke()
                 }
             }
         }
