@@ -93,7 +93,7 @@ class MediaSessionTracker(private val context: Context, private val listenerComp
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
 
-        // En pausa la actividad se mantiene 2 minutos, como en iOS, y luego se retira.
+        // En pausa la isla vuelve a ser pequeña a los pocos segundos; al reanudar reaparece.
         val now = System.currentTimeMillis()
         pausedSince = if (playing) null else (pausedSince ?: now)
         val expiresAt = pausedSince?.let { it + PAUSED_TIMEOUT_MS }
@@ -158,7 +158,7 @@ class MediaSessionTracker(private val context: Context, private val listenerComp
 
     companion object {
         const val ID = "media"
-        private const val PAUSED_TIMEOUT_MS = 120_000L
+        private const val PAUSED_TIMEOUT_MS = 3_000L
         private const val DEFAULT_MEDIA_ACCENT = 0xFFFF375F.toInt()
     }
 }

@@ -67,10 +67,12 @@ Estado: ✅ hecho · 🟡 parcial · ⏳ pendiente · ⛔ imposible sin root/ROM
 | Prioridad entre actividades | ✅ (`ActivityKind.priority`; conserva la selección manual ante cambios de recencia) |
 | Pantalla de bloqueo | ✅ (opcional, solo estados seguros; acciones bloqueadas; reevalúa al cambiar de ventana y tras desbloquear; validación en Galaxy pendiente) |
 | Ocultar en horizontal | ✅ |
+| No repetir la actividad de la app abierta; al salir de ella, la isla la "recibe" con un rebote | ✅ |
+| Música en pausa: la isla vuelve a su tamaño pequeño | ✅ (a los 3 s) |
 | Ocultar al desplegar el panel de notificaciones | ⏳ |
 | Ocultar en apps a pantalla completa (vertical) | ⏳ |
 | Ajustes por app (lista blanca/negra) | ⏳ |
-| Ocultar las notificaciones duplicadas de la barra | ⛔ sin root |
+| Ocultar las notificaciones duplicadas de la barra | ⛔ sin root (guía en ajustes para desactivar ventanas emergentes de Samsung) |
 
 ## Ideas siguientes
 

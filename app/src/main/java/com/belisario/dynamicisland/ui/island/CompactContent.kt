@@ -33,16 +33,17 @@ import com.belisario.dynamicisland.util.TimeFormat
 @Composable
 fun CompactContent(activity: IslandActivity, height: Dp, idleWidth: Dp) {
     val isAlert = activity.kind == ActivityKind.ALERT
-    val width = if (isAlert) idleWidth + 180.dp else idleWidth + height * 2 + 36.dp
+    // Compacta: la cápsula más un hueco del alto de la isla a cada lado (proporción de iPhone).
+    val width = if (isAlert) idleWidth + 140.dp else idleWidth + height * 2 + 16.dp
     Row(
         modifier = Modifier
-            .animateContentSize()
+            .animateContentSize(IslandMotion.size)
             .width(width)
             .height(height)
-            .padding(horizontal = height * 0.2f),
+            .padding(horizontal = height * 0.16f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LeadingVisual(activity, size = height - 12.dp)
+        LeadingVisual(activity, size = height - 8.dp)
         if (isAlert) {
             Spacer(Modifier.width(8.dp))
             Text(

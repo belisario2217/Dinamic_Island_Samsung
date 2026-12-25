@@ -5,6 +5,7 @@ import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
 import com.belisario.dynamicisland.data.IslandRepository
 import com.belisario.dynamicisland.data.SettingsStore
+import com.belisario.dynamicisland.data.isTrackableForeground
 import com.belisario.dynamicisland.system.SystemEventMonitor
 
 /**
@@ -26,6 +27,9 @@ class IslandAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             monitor?.onWindowStateChanged()
+            // Solo se usa el nombre del paquete; nunca se lee el contenido de la ventana.
+            val pkg = event.packageName?.toString()
+            if (isTrackableForeground(pkg, packageName)) IslandRepository.onForegroundChanged(pkg!!)
         }
     }
 

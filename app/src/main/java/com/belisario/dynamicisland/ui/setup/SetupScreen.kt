@@ -139,7 +139,33 @@ fun SetupScreen() {
                     SwitchRow("Ocultar en horizontal (vídeos, juegos)", settings.hideInLandscape) { v -> SettingsStore.update { it.copy(hideInLandscape = v) } }
                     SwitchRow("Vibración al interactuar", settings.haptics) { v -> SettingsStore.update { it.copy(haptics = v) } }
                     SwitchRow("Vista previa de notificaciones nuevas", settings.notificationPreviews) { v -> SettingsStore.update { it.copy(notificationPreviews = v) } }
+                    SwitchRow("Ocultar la actividad de la app abierta", settings.hideForegroundApp) { v -> SettingsStore.update { it.copy(hideForegroundApp = v) } }
                     SwitchRow("API para Tasker / automatizaciones", settings.externalApi) { v -> SettingsStore.update { it.copy(externalApi = v) } }
+                }
+            }
+
+            item {
+                Section("Coherencia con One UI") {
+                    Text(
+                        "Android no permite que una app desactive las ventanas emergentes de Samsung por ti. " +
+                            "Para que no aparezcan detrás de la isla: Ajustes › Notificaciones › Estilo de ventana emergente, " +
+                            "y desactiva las ventanas emergentes en las apps que más avisan. Después activa aquí la vista previa " +
+                            "de notificaciones para verlas en la isla.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = { Permissions.openSystemNotificationSettings(context) }) { Text("Abrir ajustes") }
+                        if (!settings.notificationPreviews) {
+                            OutlinedButton(onClick = { SettingsStore.update { it.copy(notificationPreviews = true) } }) { Text("Usar la isla") }
+                        }
+                    }
+                    Text(
+                        "El indicador de música junto a la hora lo dibuja One UI y no se puede quitar sin root; " +
+                            "Good Lock › QuickStar permite ocultar iconos de la barra de estado.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
                 }
             }
 

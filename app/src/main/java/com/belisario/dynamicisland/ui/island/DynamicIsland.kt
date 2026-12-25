@@ -5,12 +5,11 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
@@ -21,11 +20,13 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -44,13 +45,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.belisario.dynamicisland.data.IslandRepository
 import com.belisario.dynamicisland.data.IslandSettings
 import com.belisario.dynamicisland.data.SettingsStore
 import com.belisario.dynamicisland.data.ActivityIdentity
 import com.belisario.dynamicisland.data.activitiesForPresentation
+import com.belisario.dynamicisland.data.hideForegroundApp
 import com.belisario.dynamicisland.data.presentationIdentity
 import com.belisario.dynamicisland.data.reconcileActivityFocus
 import com.belisario.dynamicisland.model.ActivityKind
@@ -59,6 +60,10 @@ import com.belisario.dynamicisland.model.PrivacyState
 import com.belisario.dynamicisland.util.sendFromIsland
 import com.belisario.dynamicisland.util.canInvokeIslandAction
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.abs
 
 private sealed interface IslandMode {
@@ -86,17 +91,31 @@ fun IslandRoot() {
     val activities by IslandRepository.visible.collectAsState()
     val privacy by IslandRepository.privacy.collectAsState()
     val locked by IslandRepository.keyguardLocked.collectAsState()
+    val foreground by IslandRepository.foregroundPackage.collectAsState()
     val orientation = LocalConfiguration.current.orientation
 
     if (!settings.enabled) return
     if (settings.hideInLandscape && orientation == Configuration.ORIENTATION_LANDSCAPE) return
     if (locked && !settings.showOnLockScreen) return
 
-    val presented = remember(activities, locked) { activitiesForPresentation(activities, locked) }
-    // No animar contenido de una sesión desbloqueada hacia la pantalla bloqueada:
-    // descarta también el estado expandido y el contenido saliente de AnimatedContent.
-    key(locked) {
-        DynamicIsland(presented, privacy, settings, allowActions = !locked)
+    val presented = remember(activities, locked, foreground, settings.hideForegroundApp) {
+        val safe = activitiesForPresentation(activities, locked)
+        if (settings.hideForegroundApp && !locked) hideForegroundApp(safe, foreground) else safe
+    }
+    // La ventana de dibujo tiene tamaño fijo; la posición calibrada se aplica aquí dentro,
+    // así mover o redimensionar la isla nunca obliga a recolocar la ventana.
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = settings.offsetYDp.dp)
+            .offset(x = settings.offsetXDp.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        // No animar contenido de una sesión desbloqueada hacia la pantalla bloqueada:
+        // descarta también el estado expandido y el contenido saliente de AnimatedContent.
+        key(locked) {
+            DynamicIsland(presented, privacy, settings, allowActions = !locked)
+        }
     }
 }
 
@@ -117,18 +136,16 @@ fun DynamicIsland(
     var lastSecondary by remember { mutableStateOf<IslandActivity?>(null) }
     var previousIdentities by remember { mutableStateOf(emptyList<ActivityIdentity>()) }
 
-    val top = activities.firstOrNull()
-    val primary = activities.firstOrNull { it.id == selectedId } ?: top
-    val secondary = activities.firstOrNull { it.id != primary?.id }
-    if (secondary != null) lastSecondary = secondary
-    val expanded = activities.firstOrNull { it.id == expandedId }
-
     fun haptic() {
         if (settings.haptics) view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
     }
 
     // Las actualizaciones de recencia, texto y progreso no reinician una elección.
+    // El foco se calcula en la misma composición: si se esperara al LaunchedEffect, la isla
+    // pintaría un fotograma en modo compacto antes de expandirse y la animación se cortaría
+    // a medias (parpadeo). El efecto solo confirma el resultado en el estado.
     val identities = activities.map { it.presentationIdentity() }
+    val focus = reconcileActivityFocus(previousIdentities, identities, selectedId, expandedId)
     LaunchedEffect(identities) {
         val next = reconcileActivityFocus(previousIdentities, identities, selectedId, expandedId)
         previousIdentities = identities
@@ -136,9 +153,16 @@ fun DynamicIsland(
         expandedId = next.expandedId
         if (next.autoExpanded) {
             lastInteraction = System.currentTimeMillis()
-            haptic()
+            // Solo una llamada entrante merece vibrar; una actualización de otra app no.
+            if (activities.firstOrNull { it.id == next.expandedId }?.kind == ActivityKind.INCOMING_CALL) haptic()
         }
     }
+
+    val top = activities.firstOrNull()
+    val primary = activities.firstOrNull { it.id == focus.selectedId } ?: top
+    val secondary = activities.firstOrNull { it.id != primary?.id }
+    if (secondary != null) lastSecondary = secondary
+    val expanded = activities.firstOrNull { it.id == focus.expandedId }
     // Contracción automática tras unos segundos sin tocar (salvo llamada entrante).
     LaunchedEffect(expandedId, lastInteraction, expanded?.kind) {
         val id = expandedId ?: return@LaunchedEffect
@@ -208,11 +232,19 @@ fun DynamicIsland(
         }
     }
 
-    val corner by animateDpAsState(
-        targetValue = if (mode is IslandMode.Expanded) 38.dp else height / 2,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-        label = "corner",
-    )
+    val islandShape = remember { MorphingIslandShape() }
+
+    // Al salir de una app con actividad (música, reloj, navegación…), la isla la "recibe":
+    // se hincha un instante y rebota hasta su tamaño compacto, como al cerrar apps en iOS.
+    val bulge = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        IslandRepository.arrivals.collectLatest { id ->
+            selectedId = id
+            expandedId = null
+            bulge.snapTo(1f)
+            bulge.animateTo(0f, IslandMotion.arrive)
+        }
+    }
 
     // Lo que se añade a la derecha (burbuja, punto de privacidad) se compensa a la izquierda
     // para que la isla principal siga centrada sobre la cámara.
@@ -220,6 +252,7 @@ fun DynamicIsland(
     val showDot = privacy.any && mode !is IslandMode.Expanded
     val rightExtra by animateDpAsState(
         targetValue = (if (showBubble) height + 6.dp else 0.dp) + (if (showDot) 13.dp else 0.dp),
+        animationSpec = IslandMotion.dp,
         label = "balance",
     )
 
@@ -228,15 +261,25 @@ fun DynamicIsland(
         AnimatedContent(
             targetState = mode,
             contentKey = { it.key },
+            // Crece desde el centro (la cámara), no desde la izquierda.
+            contentAlignment = Alignment.TopCenter,
             transitionSpec = {
-                (fadeIn(tween(220, delayMillis = 70)) + scaleIn(tween(280, delayMillis = 40), initialScale = 0.92f)) togetherWith
-                    (fadeOut(tween(90)) + scaleOut(tween(140), targetScale = 0.92f)) using
-                    SizeTransform(clip = true) { _, _ ->
-                        spring(dampingRatio = 0.72f, stiffness = 420f, visibilityThreshold = IntSize.VisibilityThreshold)
-                    }
+                // Como en iOS: la forma se transforma con un muelle; lo que sale desaparece al
+                // instante y lo nuevo aparece enseguida con un ligero crecimiento.
+                (fadeIn(tween(durationMillis = 160, delayMillis = 50)) +
+                    scaleIn(IslandMotion.contentScale, initialScale = 0.96f)) togetherWith
+                    fadeOut(tween(durationMillis = 70)) using
+                    SizeTransform(clip = true) { _, _ -> IslandMotion.size }
             },
             modifier = Modifier
-                .clip(RoundedCornerShape(corner))
+                .graphicsLayer {
+                    val b = bulge.value
+                    scaleX = 1f + 0.08f * b
+                    scaleY = 1f + 0.3f * b
+                    transformOrigin = TransformOrigin(0.5f, 0f)
+                }
+                .touchRegion("island")
+                .clip(islandShape)
                 .background(Color.Black)
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { onTap() }, onLongPress = { onLongPress() })
@@ -267,12 +310,20 @@ fun DynamicIsland(
         }
 
         // Segunda actividad como burbuja separada (estado "mínimo / múltiple").
-        AnimatedVisibility(visible = showBubble) {
+        AnimatedVisibility(
+            visible = showBubble,
+            // La burbuja "se desprende" de la isla, como la vista múltiple de iOS.
+            enter = expandHorizontally(IslandMotion.size, expandFrom = Alignment.Start) +
+                scaleIn(IslandMotion.contentScale, initialScale = 0.6f) + fadeIn(tween(150)),
+            exit = shrinkHorizontally(IslandMotion.size, shrinkTowards = Alignment.Start) +
+                scaleOut(tween(120), targetScale = 0.6f) + fadeOut(tween(90)),
+        ) {
             val bubble = secondary ?: lastSecondary
             Row {
                 Spacer(Modifier.width(6.dp))
                 Box(
                     Modifier
+                        .touchRegion("bubble")
                         .clip(CircleShape)
                         .background(Color.Black)
                         .pointerInput(bubble?.id) {
