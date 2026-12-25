@@ -36,7 +36,7 @@ fun CompactContent(activity: IslandActivity, height: Dp, idleWidth: Dp) {
     val width = if (isAlert) idleWidth + 180.dp else idleWidth + height * 2 + 36.dp
     Row(
         modifier = Modifier
-            .animateContentSize()
+            .animateContentSize(IslandMotion.size)
             .width(width)
             .height(height)
             .padding(horizontal = height * 0.2f),
