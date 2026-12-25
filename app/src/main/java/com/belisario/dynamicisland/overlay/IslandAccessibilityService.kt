@@ -23,7 +23,11 @@ class IslandAccessibilityService : AccessibilityService() {
         IslandRepository.overlayRunning.value = true
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            monitor?.onWindowStateChanged()
+        }
+    }
 
     override fun onInterrupt() = Unit
 

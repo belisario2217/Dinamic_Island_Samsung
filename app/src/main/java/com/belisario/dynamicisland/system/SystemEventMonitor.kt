@@ -16,6 +16,7 @@ import android.media.AudioRecordingConfiguration
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import com.belisario.dynamicisland.data.IslandRepository
@@ -37,6 +38,10 @@ class SystemEventMonitor(private val context: Context) {
     private val cameras = context.getSystemService(CameraManager::class.java)
     private val notifications = context.getSystemService(NotificationManager::class.java)
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
+    private val power = context.getSystemService(PowerManager::class.java)
+    private var keyguardState = IslandKeyguardState()
+    private var running = false
+    private val keyguardRetry = Runnable { refreshKeyguard(KeyguardSignal.RETRY) }
     private val torch = TorchController(context)
     private val camerasInUse = mutableSetOf<String>()
     private var lastBluetoothName: String? = null
@@ -70,7 +75,8 @@ class SystemEventMonitor(private val context: Context) {
     }
 
     fun start() {
-        IslandRepository.keyguardLocked.value = keyguard.isKeyguardLocked
+        running = true
+        refreshKeyguard(KeyguardSignal.START)
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_BATTERY_LOW)
@@ -91,6 +97,9 @@ class SystemEventMonitor(private val context: Context) {
     }
 
     fun stop() {
+        refreshKeyguard(KeyguardSignal.STOP)
+        running = false
+        handler.removeCallbacks(keyguardRetry)
         IslandRepository.keyguardLocked.value = true
         runCatching { context.unregisterReceiver(receiver) }
         cameras.unregisterTorchCallback(torchCallback)
@@ -110,12 +119,15 @@ class SystemEventMonitor(private val context: Context) {
                     trailingText = level?.let { "$it %" }, progress = level?.div(100f), durationMs = 4_000,
                 )
             }
-            Intent.ACTION_SCREEN_OFF -> IslandRepository.keyguardLocked.value = true
-            Intent.ACTION_SCREEN_ON -> IslandRepository.keyguardLocked.value = keyguard.isKeyguardLocked
+            Intent.ACTION_SCREEN_OFF -> refreshKeyguard(KeyguardSignal.SCREEN_OFF)
+            Intent.ACTION_SCREEN_ON -> refreshKeyguard(KeyguardSignal.SCREEN_ON)
             Intent.ACTION_USER_PRESENT -> {
-                IslandRepository.keyguardLocked.value = keyguard.isKeyguardLocked
-                if (!IslandRepository.keyguardLocked.value) {
-                    IslandRepository.showAlert(AlertTopic.UNLOCK, Glyph.UNLOCK, "Desbloqueado", accent = WHITE, durationMs = 1_200)
+                handler.removeCallbacks(keyguardRetry)
+                refreshKeyguard(KeyguardSignal.USER_PRESENT)
+                if (keyguardState.unlockPending) {
+                    // One UI puede notificar USER_PRESENT antes de terminar su animación.
+                    handler.postDelayed(keyguardRetry, 300L)
+                    handler.postDelayed(keyguardRetry, 950L)
                 }
             }
             AudioManager.RINGER_MODE_CHANGED_ACTION -> if (!initialSticky) showRinger()
@@ -123,6 +135,27 @@ class SystemEventMonitor(private val context: Context) {
             BluetoothDevice.ACTION_ACL_CONNECTED -> showBluetoothConnected(intent)
             ACTION_BT_BATTERY_LEVEL_CHANGED -> showBluetoothBattery(intent)
             ACTION_WIFI_AP_STATE_CHANGED -> publishHotspot(intent.getIntExtra("wifi_state", 0) == WIFI_AP_STATE_ENABLED)
+        }
+    }
+
+    /** Se llama al cambiar de ventana, sin leer el contenido de la ventana. */
+    fun onWindowStateChanged() {
+        refreshKeyguard(KeyguardSignal.WINDOW_CHANGED)
+    }
+
+    private fun refreshKeyguard(signal: KeyguardSignal) {
+        if (!running) return
+        val forceRestricted = signal == KeyguardSignal.SCREEN_OFF || signal == KeyguardSignal.STOP
+        val interactive = if (forceRestricted) null else runCatching { power?.isInteractive }.getOrNull()
+        val locked = if (forceRestricted) null else runCatching { keyguard?.isKeyguardLocked }.getOrNull()
+        val transition = advanceKeyguardState(keyguardState, signal, interactive, locked)
+        keyguardState = transition.state
+        IslandRepository.keyguardLocked.value = keyguardState.restricted
+
+        // Cancelar reintentos obsoletos al apagar, detener o confirmar el desbloqueo.
+        if (!keyguardState.unlockPending) handler.removeCallbacks(keyguardRetry)
+        if (transition.announceUnlock) {
+            IslandRepository.showAlert(AlertTopic.UNLOCK, Glyph.UNLOCK, "Desbloqueado", accent = WHITE, durationMs = 1_200)
         }
     }
 

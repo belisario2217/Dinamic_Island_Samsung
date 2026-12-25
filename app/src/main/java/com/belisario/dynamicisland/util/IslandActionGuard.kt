@@ -2,7 +2,9 @@ package com.belisario.dynamicisland.util
 
 import android.app.KeyguardManager
 import android.content.Context
+import android.os.PowerManager
 import com.belisario.dynamicisland.data.IslandRepository
+import com.belisario.dynamicisland.system.isIslandRestricted
 
 /**
  * Comprueba el bloqueo de nuevo al ejecutar, por si la ventana recibe un gesto
@@ -11,5 +13,10 @@ import com.belisario.dynamicisland.data.IslandRepository
  */
 fun canInvokeIslandAction(context: Context): Boolean =
     !IslandRepository.keyguardLocked.value &&
-        runCatching { context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == false }
-            .getOrDefault(false)
+        runCatching {
+            !isIslandRestricted(
+                screenOff = false,
+                interactive = context.getSystemService(PowerManager::class.java)?.isInteractive,
+                keyguardLocked = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked,
+            )
+        }.getOrDefault(false)
